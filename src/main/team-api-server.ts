@@ -65,10 +65,12 @@ import { AGENT_THREAD_BRANCHES_CAPABILITY } from "@openbot/contracts/team-protoc
 import { AGENT_THREAD_FILES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-files-v1";
 import { AGENT_THREAD_PAGES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-pages-v1";
 import { AGENT_THREAD_QUEUE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-queue-v1";
+import { AGENT_THREAD_READS_EVENTS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-reads-events-v1";
 import { AGENT_THREAD_READS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import { AGENT_THREAD_REPLIES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-replies-v1";
 import { AGENT_THREAD_REQUESTS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-requests-v1";
 import { AGENT_THREADS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-threads-v1";
+import { AGENT_VOICES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-voices-v1";
 import { ANTIGRAVITY_CODE_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/antigravity-code-sign-in-v1";
 import {
   type AttachmentSizeLookup,
@@ -254,8 +256,10 @@ import { CUSTOM_PROVIDER_HARNESS_CAPABILITY } from "@openbot/contracts/team-prot
 import { EMAIL_DRAFTS_CAPABILITY } from "@openbot/contracts/team-protocol/email-drafts-v1";
 import {
   EMAIL_CAPABILITY,
+  EMAIL_DOMAIN_RULES_CAPABILITY,
   EMAIL_FILES_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
+  EMAIL_SIGNATURE_CARDS_CAPABILITY,
   EMAIL_SUGGEST_CAPABILITY,
   EMAIL_SYNC_CAPABILITY,
   EMAIL_TEMPLATES_CAPABILITY,
@@ -270,6 +274,7 @@ import {
 } from "@openbot/contracts/team-protocol/host-appearance-v1";
 import { HOST_PERSONALITY_CAPABILITY } from "@openbot/contracts/team-protocol/host-personality-v1";
 import { HOST_SIGNAL_HOME_CAPABILITY } from "@openbot/contracts/team-protocol/host-signal-home-v1";
+import { HOST_UPDATE_EARLY_ACCESS_CAPABILITY } from "@openbot/contracts/team-protocol/host-update-early-access-v1";
 import {
   HOST_RESTART_EVENT,
   type HostRestartEvent,
@@ -300,6 +305,7 @@ import { MODEL_STEERING_CAPABILITY } from "@openbot/contracts/team-protocol/mode
 import { MODEL_SWITCH_ERROR_CAPABILITY } from "@openbot/contracts/team-protocol/model-switch-error-v1";
 import { MODEL_VISIBILITY_KEPT_CAPABILITY } from "@openbot/contracts/team-protocol/model-visibility-kept-v1";
 import { TEAM_NEAR_PAYMENT_CAPABILITY, withNearPayments } from "@openbot/contracts/team-protocol/near-payment-v1";
+import { NOTIFICATION_RULES_CAPABILITY } from "@openbot/contracts/team-protocol/notification-rules-v1";
 import { type OptionalTeamEvent, optionalTeamEvent } from "@openbot/contracts/team-protocol/optional-events";
 import { OWNER_TRANSFER_CAPABILITY } from "@openbot/contracts/team-protocol/owner-transfer-v1";
 import { PLUGIN_CATALOG_CAPABILITY } from "@openbot/contracts/team-protocol/plugin-catalog-v1";
@@ -509,8 +515,10 @@ import {
   routeAgentThreads,
 } from "./team-api/route-agent-threads";
 import { routeAgentUsageLimit } from "./team-api/route-agent-usage-limit";
+import { agentVoicesOf, routeAgentVoices, visibleAgentVoices } from "./team-api/route-agent-voices";
 import { routeAgentWaits } from "./team-api/route-agent-waits";
 import { routeAgents } from "./team-api/route-agents";
+import { routeAttentionQueue } from "./team-api/route-attention-queue";
 import { routeBackgroundProcesses } from "./team-api/route-background-processes";
 import { routeBitwardenConnector } from "./team-api/route-bitwarden-connector";
 import { hiddenTabTest, routeBrowser, visibleControlState } from "./team-api/route-browser";
@@ -519,7 +527,7 @@ import { routeBrowserProxies } from "./team-api/route-browser-proxies";
 import { routeBrowsingMemory } from "./team-api/route-browsing-memory";
 import { routeCacheExpiryCompaction } from "./team-api/route-cache-expiry-compaction";
 import { routeChannelFolders } from "./team-api/route-channel-folders";
-import { routeChannels } from "./team-api/route-channels";
+import { routeChannels, visiblePeerChannels } from "./team-api/route-channels";
 import { chatColorsOf, routeChatColors, visibleChatColors } from "./team-api/route-chat-colors";
 import { routeChannelCompactAvailability, routeChatHistory } from "./team-api/route-chat-history";
 import { routeClaudeCompactWindow } from "./team-api/route-claude-compact-window";
@@ -572,6 +580,7 @@ import { routeMessageDelete } from "./team-api/route-message-delete";
 import { routeMessagePins } from "./team-api/route-message-pins";
 import { routeModelVisibility } from "./team-api/route-model-visibility";
 import { routeNearWallet } from "./team-api/route-near-wallet";
+import { routeNotificationRules, visibleNotificationRules } from "./team-api/route-notification-rules";
 import { routeOnePasswordConnector } from "./team-api/route-onepassword-connector";
 import { routePasswordManagers } from "./team-api/route-password-managers";
 import { routePendingApproval } from "./team-api/route-pending-approval";
@@ -798,6 +807,7 @@ export class TeamApiServer {
   readonly #liveVoiceSessions = new TeamLiveVoiceSessions();
   #stopNotificationLevelsListener: (() => void) | null = null;
   #stopSidebarPinsListener: (() => void) | null = null;
+  #stopNotificationRulesListener: (() => void) | null = null;
   #localTypingAgentId: string | null = null;
   readonly #workflowPresence: WorkflowPresenceRelay<EventClientState | "local">;
   readonly #reportedUnrepresentableAgents = new Set<string>();
@@ -945,6 +955,8 @@ export class TeamApiServer {
       this.#options.agentNotificationLevels?.subscribe((memberId) => this.#sendNotificationLevels(memberId)) ?? null;
     this.#stopSidebarPinsListener =
       this.#options.sidebarPins?.subscribe((memberId) => this.#sendSidebarPins(memberId)) ?? null;
+    this.#stopNotificationRulesListener =
+      this.#options.notificationRules?.subscribe((memberId) => this.#sendNotificationRules(memberId)) ?? null;
     this.#heartbeat = setInterval(() => {
       for (const [client, connection] of this.#eventClients) {
         if (!this.#options.store.authenticate(connection.token)) {
@@ -976,6 +988,8 @@ export class TeamApiServer {
     this.#stopNotificationLevelsListener = null;
     this.#stopSidebarPinsListener?.();
     this.#stopSidebarPinsListener = null;
+    this.#stopNotificationRulesListener?.();
+    this.#stopNotificationRulesListener = null;
     yield* Scope.close(this.#legacyConversationScope, Exit.void);
     this.#legacyConversationScope = Scope.makeUnsafe();
     for (const [client, connection] of this.#eventClients) {
@@ -1213,6 +1227,28 @@ export class TeamApiServer {
       const member = this.#connectionMember(connection);
       const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
       client.send(JSON.stringify({ type: "agent-notification-levels-changed", ...levels.snapshot(memberId, hidden) }));
+    }
+  }
+
+  #sendNotificationRules(memberId: string): void {
+    const rules = this.#options.notificationRules;
+    if (!rules) return;
+    for (const [client, connection] of this.#eventClients) {
+      if (
+        connection.memberId !== memberId ||
+        !connection.capabilities.has(NOTIFICATION_RULES_CAPABILITY) ||
+        client.readyState !== webSockets.WebSocket.OPEN
+      )
+        continue;
+      const member = this.#connectionMember(connection);
+      const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
+      const channels = this.#options.channels;
+      const visible = visibleNotificationRules(rules.rules(memberId), hidden, () =>
+        channels
+          ? new Set(visiblePeerChannels(channels, member, hidden).map((channel) => channel.id))
+          : new Set<string>(),
+      );
+      client.send(JSON.stringify({ type: "notification-rules-changed", rules: visible }));
     }
   }
 
@@ -1565,6 +1601,7 @@ export class TeamApiServer {
       if ((await routeAgentInstructions(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentHidden(context, this.#options.hiddenAgents, hidden)) === "handled") return;
       if ((await routeAgentColors(context, this.#options.agents, hidden)) === "handled") return;
+      if ((await routeAgentVoices(context, this.#options.agents, hidden)) === "handled") return;
       if (
         (await routeChatColors(context, this.#options.agents, () => this.#options.store.listMembers(), hidden)) ===
         "handled"
@@ -1592,6 +1629,15 @@ export class TeamApiServer {
       )
         return;
       if ((await routeSidebarPins(context, this.#options.sidebarPins, hidden)) === "handled") return;
+      if (
+        (await routeNotificationRules(context, {
+          rules: this.#options.notificationRules,
+          agents: this.#options.agents,
+          channels: this.#options.channels,
+          hiddenAgentIds: hidden,
+        })) === "handled"
+      )
+        return;
       if ((await routeAgentTasks(context, this.#options.agentTasks, hidden)) === "handled") return;
       if ((await routeAgentQueueTask(context, this.#options.agentTasks, hidden)) === "handled") return;
       if ((await routeAgentActiveQueues(context, this.#options.agents, hidden)) === "handled") return;
@@ -1668,6 +1714,7 @@ export class TeamApiServer {
       )
         return;
       if ((await routePendingPrompts(context, this.#options.agents, hidden)) === "handled") return;
+      if ((await routeAttentionQueue(context, this.#options.agents, hidden)) === "handled") return;
       if ((await routePhoneFeedback(context, this.#options.agents)) === "handled") return;
       if ((await routeMessagePins(context, this.#options.agents, this.#options.agentTasks, hidden)) === "handled")
         return;
@@ -1999,6 +2046,7 @@ export class TeamApiServer {
       this.#broadcastAgentEventToClients(event, "all", memberId);
       if (event.type === "agents-changed") {
         this.#broadcastAgentColors();
+        this.#broadcastAgentVoices();
         this.#broadcastChatColors();
         this.#workflowPresence.recheck();
       }
@@ -2278,7 +2326,15 @@ export class TeamApiServer {
                       this.#hiddenAgentIdsOf(agents(), protocol, connection.capabilities, member),
                     ),
                   }
-                : optional,
+                : optional.type === "agent-voices-changed"
+                  ? {
+                      type: optional.type,
+                      ...visibleAgentVoices(
+                        optional,
+                        this.#hiddenAgentIdsOf(agents(), protocol, connection.capabilities, member),
+                      ),
+                    }
+                  : optional,
         );
         if (connection.capabilities.has(TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY))
           outgoing = withAttachmentDimensions(outgoing, optional, this.#attachmentSizes);
@@ -2418,6 +2474,21 @@ export class TeamApiServer {
     this.#broadcastAgentEventToClients({
       type: "agent-colors-changed",
       ...agentColorsOf(this.#options.agents.listAgents()),
+    });
+  }
+
+  #sendAgentVoices(client: Ws.WebSocket, connection: EventClientState): void {
+    const member = this.#connectionMember(connection);
+    const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
+    if (client.readyState !== webSockets.WebSocket.OPEN) return;
+    const voices = visibleAgentVoices(agentVoicesOf(this.#options.agents.listAgents()), hidden);
+    client.send(JSON.stringify({ type: "agent-voices-changed", ...voices }));
+  }
+
+  #broadcastAgentVoices(): void {
+    this.#broadcastAgentEventToClients({
+      type: "agent-voices-changed",
+      ...agentVoicesOf(this.#options.agents.listAgents()),
     });
   }
 
@@ -2654,6 +2725,7 @@ export class TeamApiServer {
             const elementNotesWereSent = connection.capabilities.has(BROWSER_ELEMENT_NOTES_CAPABILITY);
             const machineAlertsWereSent = connection.capabilities.has(MACHINE_RESOURCES_CAPABILITY);
             const colorsWereSent = connection.capabilities.has(AGENT_COLORS_CAPABILITY);
+            const voicesWereSent = connection.capabilities.has(AGENT_VOICES_CAPABILITY);
             const chatColorsWereSent = connection.capabilities.has(CHAT_COLORS_CAPABILITY);
             const appearanceWasSent = connection.capabilities.has(HOST_APPEARANCE_CAPABILITY);
             const remoteChatContentWasSent = connection.capabilities.has(REMOTE_CHAT_CONTENT_CAPABILITY);
@@ -2679,6 +2751,8 @@ export class TeamApiServer {
               this.#sendBrowserElementNotes(client, connection);
             if (!colorsWereSent && connection.capabilities.has(AGENT_COLORS_CAPABILITY))
               this.#sendAgentColors(client, connection);
+            if (!voicesWereSent && connection.capabilities.has(AGENT_VOICES_CAPABILITY))
+              this.#sendAgentVoices(client, connection);
             if (!chatColorsWereSent && connection.capabilities.has(CHAT_COLORS_CAPABILITY))
               this.#sendChatColors(client, connection, this.#chatColors(), true);
             if (!machineAlertsWereSent) this.#sendPendingMachineAlerts(client, connection);
@@ -3434,6 +3508,7 @@ export class TeamApiServer {
         if (capability === AGENT_HIDDEN_CAPABILITY) return this.#options.hiddenAgents !== undefined;
         if (capability === AGENT_HIDDEN_WORK_CAPABILITY) return this.#options.hiddenAgents !== undefined;
         if (capability === AGENT_COLORS_CAPABILITY) return true;
+        if (capability === AGENT_VOICES_CAPABILITY) return true;
         if (capability === CHAT_COLORS_CAPABILITY) return true;
         if (capability === AGENT_TASKS_CAPABILITY) return this.#options.agentTasks !== undefined;
         if (capability === AGENT_QUEUE_TASK_CAPABILITY) return this.#options.agentTasks !== undefined;
@@ -3537,7 +3612,11 @@ export class TeamApiServer {
         if (capability === PROVIDER_DEFAULT_CAPABILITY) return this.#options.admin?.defaultProvider !== undefined;
         if (capability === AGENT_ACCESS_CAPABILITY) return this.#options.agentAccess !== undefined;
         if (capability === SERVER_AUDIT_CAPABILITY) return this.#options.serverAudit !== undefined;
-        if (capability === HOST_UPDATE_CAPABILITY || capability === HOST_MEMBER_UPDATE_CAPABILITY)
+        if (
+          capability === HOST_UPDATE_CAPABILITY ||
+          capability === HOST_MEMBER_UPDATE_CAPABILITY ||
+          capability === HOST_UPDATE_EARLY_ACCESS_CAPABILITY
+        )
           return this.#options.admin?.update !== undefined;
         if (capability === EVENTS_CAPABILITY) return this.#options.events !== undefined;
         if (capability === ROUTINE_RECOVERY_CAPABILITY) return this.#options.events !== undefined;
@@ -3572,7 +3651,9 @@ export class TeamApiServer {
           capability === EMAIL_ORDER_CAPABILITY ||
           capability === EMAIL_SUGGEST_CAPABILITY ||
           capability === EMAIL_FILES_CAPABILITY ||
-          capability === EMAIL_TEMPLATES_CAPABILITY
+          capability === EMAIL_TEMPLATES_CAPABILITY ||
+          capability === EMAIL_SIGNATURE_CARDS_CAPABILITY ||
+          capability === EMAIL_DOMAIN_RULES_CAPABILITY
         )
           return this.#options.email !== undefined;
         if (capability === WORKFLOWS_GITHUB_CAPABILITY) return this.#options.workflows?.github !== undefined;
@@ -3606,6 +3687,7 @@ export class TeamApiServer {
         if (capability === AGENT_NOTIFICATION_LEVELS_CAPABILITY)
           return this.#options.agentNotificationLevels !== undefined;
         if (capability === SIDEBAR_PINS_CAPABILITY) return this.#options.sidebarPins !== undefined;
+        if (capability === NOTIFICATION_RULES_CAPABILITY) return this.#options.notificationRules !== undefined;
         if (capability === WATCH_RELAY_TEAM_CAPABILITY) return this.#options.watchRelay?.available() === true;
         if (capability === PLUGIN_CATALOG_CAPABILITY) return this.#options.pluginCatalogLoaded?.() === true;
         return true;
@@ -3920,6 +4002,7 @@ function eventCapability(event: AgentEvent): TeamCurrentCapability | null {
   if (event.type === "model-switch-error") return MODEL_SWITCH_ERROR_CAPABILITY;
   if (event.type === "hidden-agents-changed") return AGENT_HIDDEN_CAPABILITY;
   if (event.type === "agent-colors-changed") return AGENT_COLORS_CAPABILITY;
+  if (event.type === "agent-voices-changed") return AGENT_VOICES_CAPABILITY;
   if (event.type === "chat-colors-changed") return CHAT_COLORS_CAPABILITY;
   if (event.type === "agent-access-changed") return AGENT_ACCESS_CAPABILITY;
   if (event.type === "browser-user-control-changed") return BROWSER_USER_CONTROL_CAPABILITY;
@@ -3934,6 +4017,7 @@ function eventCapability(event: AgentEvent): TeamCurrentCapability | null {
   )
     return AGENT_TASKS_CAPABILITY;
   if (event.type === "skills-changed") return SKILLS_EVENTS_CAPABILITY;
+  if (event.type === "agent-thread-reads-changed") return AGENT_THREAD_READS_EVENTS_CAPABILITY;
   if (event.type === "routine-flows-changed") return ROUTINE_FLOWS_CAPABILITY;
   if (event.type === "thread-turn-completed") return ROUTINE_THREAD_TURN_CAPABILITY;
   if (event.type === "workflows-changed") return WORKFLOWS_CAPABILITY;

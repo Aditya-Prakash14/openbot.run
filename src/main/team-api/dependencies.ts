@@ -7,7 +7,11 @@ import type {
   DirectMessageRealtimeEvent,
   DirectTypingRealtimeEvent,
   McpAccessLevel,
+  NotificationDefaults,
+  NotificationException,
+  NotificationRules,
   RemoteControlAccess,
+  RemoveNotificationExceptionInput,
   RoutineResultConnectionOption,
   RoutineResultDestination,
   RoutineResultRoutineInput,
@@ -208,6 +212,7 @@ type TeamApiAgentMethods = Pick<
   | "pendingMediaApproval"
   | "pendingCreditsHold"
   | "pendingPrompts"
+  | "attentionQueue"
   | "respondToPrompt"
   | "respondToApproval"
   | "respondToMediaApproval"
@@ -340,6 +345,23 @@ export interface TeamApiAgentNotificationLevels {
   snapshot(memberId: string, hidden: ReadonlySet<string>): AgentNotificationLevelsSnapshot;
   set(memberId: string, input: SetAgentNotificationLevelInput): Effect.Effect<unknown, PreferenceFileFailure>;
   setServer(memberId: string, level: ServerNotificationLevel | null): Effect.Effect<unknown, PreferenceFileFailure>;
+  subscribe(listener: (memberId: string) => void): () => void;
+}
+
+export interface TeamApiNotificationRules {
+  rules(memberId: string): NotificationRules;
+  setDefaults(
+    memberId: string,
+    defaults: NotificationDefaults,
+  ): Effect.Effect<NotificationRules, PreferenceFileFailure>;
+  setException(
+    memberId: string,
+    exception: NotificationException,
+  ): Effect.Effect<NotificationRules, PreferenceFileFailure>;
+  removeException(
+    memberId: string,
+    input: RemoveNotificationExceptionInput,
+  ): Effect.Effect<NotificationRules, PreferenceFileFailure>;
   subscribe(listener: (memberId: string) => void): () => void;
 }
 
@@ -495,7 +517,17 @@ export interface TeamApiAdmin {
   agentTemplates?: Pick<AgentTemplateService, "install" | "preview" | "publish" | "unpublish">;
   providers?: TeamApiProviders;
   identity?: TeamApiHostIdentity;
-  update?: Pick<RequestedUpdate, "snapshot" | "check" | "start" | "requestWhenIdle" | "cancel" | "changeSettings">;
+  update?: Pick<
+    RequestedUpdate,
+    | "snapshot"
+    | "check"
+    | "start"
+    | "requestWhenIdle"
+    | "cancel"
+    | "changeSettings"
+    | "earlyAccess"
+    | "changeEarlyAccess"
+  >;
   restart?: { request(memberId: string): void };
   ownerTransfer?: true;
   timezone?: Pick<ServerTimezonePreferenceStore, "get" | "set">;
@@ -732,6 +764,7 @@ export interface TeamApiOptions {
   hiddenAgents?: TeamApiHiddenAgents;
   routineRunPlaces?: TeamApiRoutineRunPlaces;
   agentNotificationLevels?: TeamApiAgentNotificationLevels;
+  notificationRules?: TeamApiNotificationRules;
   sidebarPins?: TeamApiSidebarPins;
   agentAccess?: TeamApiAgentAccess;
   serverAudit?: TeamApiServerAudit;
